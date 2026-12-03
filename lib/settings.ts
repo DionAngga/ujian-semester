@@ -1,5 +1,6 @@
 import fs from "fs/promises";
 import path from "path";
+import { dataPath } from "./data-path";
 import { DEFAULT_FILE, DEFAULT_FOLDER_ID, isSafeId } from "./materi";
 
 export type DriveFile = {
@@ -19,7 +20,7 @@ export type Settings = {
   lastSync: string | null;
 };
 
-const SETTINGS_PATH = path.join(process.cwd(), "data", "settings.json");
+const SETTINGS_PATH = dataPath("settings.json");
 
 export function defaultSettings(): Settings {
   return {

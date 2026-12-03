@@ -1,5 +1,7 @@
+import { cookies } from "next/headers";
 import fs from "fs/promises";
 import path from "path";
+import { dataPath } from "./data-path";
 
 export type Choice = {
   id: string;
@@ -30,7 +32,8 @@ export type Attempt = {
   finishedAt: string;
 };
 
-const PROGRESS_PATH = path.join(process.cwd(), "data", "progress.json");
+const PROGRESS_PATH = dataPath("progress.json");
+const NILAI_COOKIE = "banksoal_nilai";
 
 export const EXAMS: Exam[] = [
   {
@@ -306,13 +309,22 @@ export async function saveAttempt(username: string, exam: Exam, answers: Record<
     const next = list.filter((item) => item.examId !== exam.id);
     next.push(attempt);
     all[username] = next;
-    await fs.mkdir(path.dirname(PROGRESS_PATH), { recursive: true });
-    await fs.writeFile(PROGRESS_PATH, JSON.stringify(all, null, 2), "utf8");
+    await writeProgress(all);
   });
   return attempt;
 }
 
 async function readProgress(): Promise<ProgressFile> {
+  if (process.env.VERCEL) {
+    try {
+      const raw = (await cookies()).get(NILAI_COOKIE)?.value;
+      if (!raw) return {};
+      const parsed = JSON.parse(raw) as ProgressFile;
+      return parsed && typeof parsed === "object" ? parsed : {};
+    } catch {
+      return {};
+    }
+  }
   try {
     const raw = await fs.readFile(PROGRESS_PATH, "utf8");
     const parsed = JSON.parse(raw) as ProgressFile;
@@ -321,6 +333,21 @@ async function readProgress(): Promise<ProgressFile> {
   } catch {
     return { siswa: [SEEDED] };
   }
+}
+
+async function writeProgress(all: ProgressFile) {
+  if (process.env.VERCEL) {
+    (await cookies()).set(NILAI_COOKIE, JSON.stringify(all), {
+      httpOnly: true,
+      sameSite: "lax",
+      path: "/",
+      secure: process.env.NODE_ENV === "production",
+      maxAge: 60 * 60 * 24 * 180,
+    });
+    return;
+  }
+  await fs.mkdir(path.dirname(PROGRESS_PATH), { recursive: true });
+  await fs.writeFile(PROGRESS_PATH, JSON.stringify(all, null, 2), "utf8");
 }
 
 export function formatDeadline(iso: string) {

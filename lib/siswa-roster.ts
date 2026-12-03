@@ -1,6 +1,7 @@
 import { createHash, randomBytes, timingSafeEqual } from "crypto";
 import fs from "fs/promises";
 import path from "path";
+import { dataPath } from "./data-path";
 
 export const DEFAULT_SHEET_ID = "1CEVGGLNooGMWuQcGHT_rlg08oPKr4ZyKML_PNQeSMLg";
 
@@ -19,7 +20,7 @@ type RosterFile = {
   students: PublicStudent[];
 };
 
-const ROSTER_PATH = path.join(process.cwd(), "data", "siswa.json");
+const ROSTER_PATH = dataPath("siswa.json");
 const FRESH_MS = 60_000;
 
 let chain: Promise<unknown> = Promise.resolve();

@@ -2,10 +2,16 @@ import { createHmac, randomBytes, scryptSync, timingSafeEqual } from "crypto";
 import { cookies } from "next/headers";
 import fs from "fs/promises";
 import path from "path";
+import { dataPath } from "./data-path";
 import { readRoster, refreshRoster } from "./siswa-roster";
 
 const COOKIE = "banksoal_session";
-const AUTH_PATH = path.join(process.cwd(), "data", "auth.json");
+const AUTH_PATH = dataPath("auth.json");
+
+function activeSecret(fileSecret: string) {
+  if (process.env.VERCEL) return process.env.SESSION_SECRET || "bank-soal-vercel-session";
+  return fileSecret;
+}
 const MAX_AGE_SEC = 60 * 60 * 12;
 
 export const INITIAL_USERNAME = "guru";
@@ -120,11 +126,11 @@ export async function getSession(): Promise<Session | null> {
     const token = jar.get(COOKIE)?.value;
     if (!token) return null;
     const [auth, roster] = await Promise.all([readAuth(), readRoster()]);
-    const asGuru = verifyToken(token, auth.sessionSecret);
+    const asGuru = verifyToken(token, activeSecret(auth.sessionSecret));
     if (asGuru && asGuru.u === auth.username && asGuru.role !== "siswa") {
       return { username: auth.username, role: "guru", name: "Guru", className: "" };
     }
-    const asSiswa = verifyToken(token, roster.sessionSecret);
+    const asSiswa = verifyToken(token, activeSecret(roster.sessionSecret));
     if (!asSiswa || asSiswa.role === "guru") return null;
     let students = roster.students;
     const age = roster.fetchedAt ? Date.now() - Date.parse(roster.fetchedAt) : Number.POSITIVE_INFINITY;
@@ -144,7 +150,7 @@ export async function getSession(): Promise<Session | null> {
 }
 
 export async function createSessionToken(username: string, role: Role) {
-  const secret = role === "guru" ? (await readAuth()).sessionSecret : (await readRoster()).sessionSecret;
+  const secret = activeSecret(role === "guru" ? (await readAuth()).sessionSecret : (await readRoster()).sessionSecret);
   return sign({ u: username, role, exp: Date.now() + MAX_AGE_SEC * 1000 }, secret);
 }
 

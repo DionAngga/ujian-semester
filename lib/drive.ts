@@ -83,6 +83,21 @@ export async function downloadDrivePdf(fileId: string) {
   return buffer;
 }
 
+export function driveDownloadUrl(fileId: string) {
+  return `https://drive.usercontent.google.com/download?id=${encodeURIComponent(fileId)}&export=download`;
+}
+
+export async function fetchDriveRange(fileId: string, range?: string) {
+  const headers: Record<string, string> = { "User-Agent": "Mozilla/5.0" };
+  if (range) headers.Range = range;
+  return fetch(driveDownloadUrl(fileId), {
+    headers,
+    redirect: "follow",
+    cache: "no-store",
+    signal: AbortSignal.timeout(60_000),
+  });
+}
+
 function isPdf(buffer: Buffer) {
   return buffer.subarray(0, 5).toString("utf8") === "%PDF-";
 }

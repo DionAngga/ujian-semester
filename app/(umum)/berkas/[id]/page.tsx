@@ -3,13 +3,15 @@ import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 import { PdfViewer } from "@/components/PdfViewer";
 import { displayName, isSafeId } from "@/lib/materi";
+import { refreshFolder } from "@/lib/pdf-cache";
 import { getSettings } from "@/lib/settings";
 
 export const dynamic = "force-dynamic";
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
   const { id } = await params;
-  const settings = await getSettings();
+  const current = await getSettings();
+  const { settings } = await refreshFolder(current.driveFolderId);
   const file = settings.files.find((item) => item.id === id);
   return { title: file ? displayName(file.name) : "Berkas" };
 }
@@ -17,7 +19,8 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
 export default async function BerkasPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   if (!isSafeId(id)) notFound();
-  const settings = await getSettings();
+  const current = await getSettings();
+  const { settings } = await refreshFolder(current.driveFolderId);
   const file = settings.files.find((item) => item.id === id);
   if (!file) notFound();
 

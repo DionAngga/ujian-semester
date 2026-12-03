@@ -62,7 +62,30 @@ export function PdfViewer({
       try {
         const pdfjs = await import("pdfjs-dist");
         pdfjs.GlobalWorkerOptions.workerSrc = "/pdf.worker.min.mjs";
-        const task = pdfjs.getDocument({ url: `/api/pdf/${fileId}` });
+        const probe = await fetch(`/api/pdf/${fileId}`, { headers: { Range: "bytes=0-0" } });
+        if (!probe.ok && probe.status !== 206) throw new Error("Soal tidak bisa diambil.");
+        const total = Number(/\/(\d+)\s*$/.exec(probe.headers.get("content-range") ?? "")?.[1]);
+        if (!total) throw new Error("Ukuran soal tidak terbaca.");
+        const transport = new pdfjs.PDFDataRangeTransport(total, null);
+        transport.requestDataRange = (begin: number, end: number) => {
+          void fetch(`/api/pdf/${fileId}`, { headers: { Range: `bytes=${begin}-${end - 1}` } })
+            .then(async (response) => {
+              if (!response.ok && response.status !== 206) throw new Error("Bagian soal gagal diambil.");
+              transport.onDataRange(begin, new Uint8Array(await response.arrayBuffer()));
+            })
+            .catch(() => {
+              if (!cancelled) {
+                setStatus("error");
+                setMessage("Bagian soal gagal diambil.");
+              }
+            });
+        };
+        const task = pdfjs.getDocument({
+          range: transport,
+          disableStream: true,
+          disableAutoFetch: true,
+          rangeChunkSize: 2 * 1024 * 1024,
+        });
         const doc = (await task.promise) as unknown as PdfDoc;
         if (cancelled) {
           await doc.destroy();
