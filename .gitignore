@@ -1,0 +1,11 @@
+node_modules
+.next
+out
+data/cache
+data/auth.json
+data/siswa.json
+data/progress.json
+data/settings.json
+tmp
+*.log
+.DS_Store

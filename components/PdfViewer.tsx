@@ -1,0 +1,224 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+
+type PdfDoc = {
+  numPages: number;
+  destroy: () => Promise<void> | void;
+  getPage: (pageNumber: number) => Promise<PdfPage>;
+};
+
+type PdfPage = {
+  getViewport: (params: { scale: number }) => { width: number; height: number };
+  render: (params: {
+    canvasContext: CanvasRenderingContext2D;
+    viewport: { width: number; height: number };
+    transform?: number[];
+  }) => { promise: Promise<void>; cancel: () => void };
+};
+
+export function PdfViewer({
+  fileId,
+  start,
+  end,
+}: {
+  fileId: string;
+  start: number;
+  end: number;
+}) {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const frameRef = useRef<HTMLDivElement>(null);
+  const docRef = useRef<PdfDoc | null>(null);
+  const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
+  const [message, setMessage] = useState("Menyiapkan halaman soal…");
+  const [page, setPage] = useState(start);
+  const [numPages, setNumPages] = useState(end || start);
+  const [zoom, setZoom] = useState(1);
+  const [width, setWidth] = useState(0);
+
+  const lastPage = end > 0 ? Math.min(end, numPages || end) : numPages;
+  const firstPage = Math.max(1, Math.min(start, lastPage || start));
+
+  useEffect(() => {
+    setPage(start);
+  }, [start, fileId]);
+
+  useEffect(() => {
+    const frame = frameRef.current;
+    if (!frame) return;
+    const observer = new ResizeObserver(() => setWidth(frame.clientWidth));
+    observer.observe(frame);
+    setWidth(frame.clientWidth);
+    return () => observer.disconnect();
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    const loadingDoc = docRef;
+
+    async function load() {
+      setStatus("loading");
+      setMessage("Menyiapkan halaman soal…");
+      try {
+        const pdfjs = await import("pdfjs-dist");
+        pdfjs.GlobalWorkerOptions.workerSrc = "/pdf.worker.min.mjs";
+        const task = pdfjs.getDocument({ url: `/api/pdf/${fileId}` });
+        const doc = (await task.promise) as unknown as PdfDoc;
+        if (cancelled) {
+          await doc.destroy();
+          return;
+        }
+        docRef.current = doc;
+        setNumPages(doc.numPages);
+        setStatus("ready");
+      } catch (error) {
+        if (cancelled) return;
+        setStatus("error");
+        setMessage(error instanceof Error ? error.message : "Soal tidak bisa ditampilkan.");
+      }
+    }
+
+    void load();
+    return () => {
+      cancelled = true;
+      const doc = loadingDoc.current;
+      loadingDoc.current = null;
+      void doc?.destroy();
+    };
+  }, [fileId]);
+
+  useEffect(() => {
+    const doc = docRef.current;
+    const canvas = canvasRef.current;
+    if (!doc || !canvas || status !== "ready" || width < 40) return;
+
+    const safePage = Math.min(Math.max(page, firstPage), lastPage || page);
+    let cancelled = false;
+    let task: { promise: Promise<void>; cancel: () => void } | null = null;
+
+    async function paint() {
+      const pdfPage = await doc!.getPage(safePage);
+      if (cancelled) return;
+      const base = pdfPage.getViewport({ scale: 1 });
+      const scale = (Math.min(width, 920) / base.width) * zoom;
+      const viewport = pdfPage.getViewport({ scale });
+      const pixelRatio = Math.min(window.devicePixelRatio || 1, 2);
+      canvas!.width = Math.floor(viewport.width * pixelRatio);
+      canvas!.height = Math.floor(viewport.height * pixelRatio);
+      canvas!.style.width = `${viewport.width}px`;
+      canvas!.style.height = `${viewport.height}px`;
+      const context = canvas!.getContext("2d");
+      if (!context) return;
+      task = pdfPage.render({
+        canvasContext: context,
+        viewport,
+        transform: pixelRatio === 1 ? undefined : [pixelRatio, 0, 0, pixelRatio, 0, 0],
+      });
+      try {
+        await task.promise;
+      } catch (error) {
+        const name = error instanceof Error ? error.name : "";
+        if (!cancelled && name !== "RenderingCancelledException") {
+          setStatus("error");
+          setMessage("Halaman soal gagal digambar.");
+        }
+      }
+    }
+
+    void paint();
+    return () => {
+      cancelled = true;
+      task?.cancel();
+    };
+  }, [firstPage, lastPage, page, status, width, zoom]);
+
+  useEffect(() => {
+    function onKey(event: KeyboardEvent) {
+      const target = event.target as HTMLElement | null;
+      if (target && ["INPUT", "TEXTAREA"].includes(target.tagName)) return;
+      if (event.key === "ArrowRight") setPage((current) => Math.min(lastPage || current, current + 1));
+      if (event.key === "ArrowLeft") setPage((current) => Math.max(firstPage, current - 1));
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [firstPage, lastPage]);
+
+  const pages = [];
+  for (let number = firstPage; number <= (lastPage || firstPage); number += 1) pages.push(number);
+  const localIndex = page - firstPage + 1;
+  const localTotal = Math.max(1, (lastPage || firstPage) - firstPage + 1);
+
+  return (
+    <div>
+      <div className="sticky top-16 z-20 -mx-4 mb-4 border-b border-line bg-paper/95 px-4 py-3 backdrop-blur sm:-mx-6 sm:px-6">
+        <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
+          <button
+            type="button"
+            onClick={() => setPage((current) => Math.max(firstPage, current - 1))}
+            disabled={page <= firstPage || status !== "ready"}
+            className="min-h-11 rounded-full border border-line bg-card px-3 py-2 text-sm disabled:opacity-40"
+          >
+            Sebelumnya
+          </button>
+          <button
+            type="button"
+            onClick={() => setPage((current) => Math.min(lastPage || current, current + 1))}
+            disabled={page >= (lastPage || page) || status !== "ready"}
+            className="min-h-11 rounded-full border border-line bg-card px-3 py-2 text-sm disabled:opacity-40"
+          >
+            Berikutnya
+          </button>
+          <p className="px-1 text-sm text-ink/70" aria-live="polite">
+            Halaman {Math.max(localIndex, 1)} / {localTotal}
+          </p>
+          <div className="flex items-center gap-2 sm:ml-auto">
+            <button
+              type="button"
+              onClick={() => setZoom((current) => Math.max(0.8, Number((current - 0.1).toFixed(2))))}
+              className="h-9 w-9 rounded-full border border-line bg-card"
+              aria-label="Perkecil"
+            >
+              −
+            </button>
+            <span className="w-12 text-center text-sm tabular-nums">{Math.round(zoom * 100)}%</span>
+            <button
+              type="button"
+              onClick={() => setZoom((current) => Math.min(1.8, Number((current + 0.1).toFixed(2))))}
+              className="h-9 w-9 rounded-full border border-line bg-card"
+              aria-label="Perbesar"
+            >
+              +
+            </button>
+          </div>
+        </div>
+        {pages.length > 1 && pages.length <= 12 ? (
+          <div className="mt-3 flex flex-wrap gap-2">
+            {pages.map((number, index) => (
+              <button
+                key={number}
+                type="button"
+                onClick={() => setPage(number)}
+                className={`rounded-full px-3 py-1 text-sm ${
+                  number === page ? "bg-moss text-paper" : "bg-white text-ink/70"
+                }`}
+              >
+                {index + 1}
+              </button>
+            ))}
+          </div>
+        ) : null}
+      </div>
+
+      <div ref={frameRef} className="overflow-x-auto">
+        {status === "error" ? (
+          <p className="mx-auto max-w-md rounded-2xl border border-clay/30 bg-white px-4 py-6 text-center text-clay">{message}</p>
+        ) : (
+          <div className="flex min-w-full justify-center">
+            <canvas ref={canvasRef} className="rounded-sm bg-white shadow-sheet" role="img" aria-label={`Halaman soal ${page}`} />
+          </div>
+        )}
+      </div>
+      {status === "loading" ? <p className="mt-4 text-center text-sm text-ink/60">{message}</p> : null}
+    </div>
+  );
+}
