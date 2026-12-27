@@ -22,12 +22,22 @@ export function guruUsername() {
   return readEnv("GURU_USERNAME") || "guru";
 }
 
-export function guruPasswordHash() {
-  const hash = readEnv("GURU_PASSWORD_HASH");
-  if (!hash) {
-    throw new ConfigError("GURU_PASSWORD_HASH belum diatur di environment server.");
+// SEMENTARA: kata sandi guru ditulis polos supaya login bisa langsung dipakai.
+// Ganti dengan hash scrypt dari `node scripts/hash-password.js` sebelum dipakai siswa.
+const GURU_PASSWORD_SEMENTARA = "guru123";
+
+let warnedPlainPassword = false;
+
+export function guruPassword() {
+  const value = readEnv("GURU_PASSWORD_HASH");
+  if (value) return value;
+  if (!warnedPlainPassword) {
+    warnedPlainPassword = true;
+    console.warn(
+      "[config] GURU_PASSWORD_HASH belum diatur, memakai kata sandi sementara yang di-hardcode di lib/config.ts.",
+    );
   }
-  return hash;
+  return GURU_PASSWORD_SEMENTARA;
 }
 
 export function googleConfig() {

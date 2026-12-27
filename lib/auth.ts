@@ -1,6 +1,6 @@
 import { createHmac, scryptSync, timingSafeEqual } from "crypto";
 import { cookies } from "next/headers";
-import { guruPasswordHash, guruUsername, sessionSecret } from "./config";
+import { guruPassword, guruUsername, sessionSecret } from "./config";
 
 const COOKIE = "banksoal_sesi";
 const MAX_AGE_SEC = 60 * 60 * 12;
@@ -34,9 +34,19 @@ export function verifyPassword(password: string, stored: string) {
   return timingSafeEqual(actual, expected);
 }
 
+function safeEqualText(a: string, b: string) {
+  const left = Buffer.from(a, "utf8");
+  const right = Buffer.from(b, "utf8");
+  if (left.length !== right.length) return false;
+  return timingSafeEqual(left, right);
+}
+
 export function verifyGuru(username: string, password: string) {
   if (username.trim() !== guruUsername()) return false;
-  return verifyPassword(password, guruPasswordHash());
+  const stored = guruPassword();
+  // SEMENTARA: nilai tanpa ":" dianggap kata sandi polos, belum hash scrypt.
+  if (!stored.includes(":")) return safeEqualText(password, stored);
+  return verifyPassword(password, stored);
 }
 
 function sign(payload: SessionPayload) {
