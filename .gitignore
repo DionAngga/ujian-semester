@@ -1,11 +1,12 @@
 node_modules
 .next
+.next-verify
 out
-data/cache
-data/auth.json
-data/siswa.json
-data/progress.json
-data/settings.json
+.env
+.env.local
+.env.*.local
+data
 tmp
 *.log
 .DS_Store
+_arsip-lama

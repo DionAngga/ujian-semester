@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
-import { createSessionToken, readAuth, sessionCookie, verifyPassword } from "@/lib/auth";
+import { createSessionToken, sessionCookie, verifyGuru } from "@/lib/auth";
+import { errorMessage } from "@/lib/config";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -12,17 +13,19 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Permintaan tidak valid." }, { status: 400 });
   }
 
-  const username = (body.username ?? "").trim();
-  const password = body.password ?? "";
-  const auth = await readAuth();
+  const username = String(body.username ?? "").trim();
+  const password = String(body.password ?? "");
 
-  if (username !== auth.username || !verifyPassword(password, auth.passwordHash)) {
-    return NextResponse.json({ error: "Nama pengguna atau kata sandi salah." }, { status: 401 });
+  try {
+    if (!verifyGuru(username, password)) {
+      return NextResponse.json({ error: "Nama pengguna atau kata sandi salah." }, { status: 401 });
+    }
+    const token = await createSessionToken({ role: "guru", name: "Guru", no: username });
+    const cookie = sessionCookie(token);
+    const response = NextResponse.json({ ok: true });
+    response.cookies.set(cookie.name, cookie.value, cookie.options);
+    return response;
+  } catch (error) {
+    return NextResponse.json({ error: errorMessage(error, "Login guru belum dikonfigurasi.") }, { status: 500 });
   }
-
-  const token = await createSessionToken(auth.username, "guru");
-  const cookie = sessionCookie(token);
-  const response = NextResponse.json({ ok: true, passwordChanged: auth.passwordChanged });
-  response.cookies.set(cookie.name, cookie.value, cookie.options);
-  return response;
 }

@@ -1,7 +1,7 @@
 import fs from "fs/promises";
 import path from "path";
 import { dataPath } from "./data-path";
-import { DEFAULT_FILE, DEFAULT_FOLDER_ID, isSafeId } from "./materi";
+import { isSafeId } from "./materi";
 
 export type DriveFile = {
   id: string;
@@ -22,15 +22,17 @@ export type Settings = {
 
 const SETTINGS_PATH = dataPath("settings.json");
 
+const ENV_FOLDER_ID = (process.env.DRIVE_FOLDER_ID ?? "").trim();
+
 export function defaultSettings(): Settings {
   return {
     title: "Bank Soal Matematika SMP",
     schoolName: "",
     announcement: "",
-    driveFolderId: DEFAULT_FOLDER_ID,
+    driveFolderId: isSafeId(ENV_FOLDER_ID) ? ENV_FOLDER_ID : "",
     syncedFolderId: null,
     hiddenIds: [],
-    files: [{ ...DEFAULT_FILE }],
+    files: [],
     lastSync: null,
   };
 }

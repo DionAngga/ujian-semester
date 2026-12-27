@@ -1,108 +1,193 @@
-import { DEFAULT_FOLDER_ID } from "./materi";
+import { googleConfig } from "./config";
+import { googleFetch, googleJson } from "./google";
 
-export type RemoteFile = {
+const DRIVE = "https://www.googleapis.com/drive/v3/files";
+
+export type DrivePdf = {
   id: string;
   name: string;
 };
 
-function decodeHtml(value: string) {
-  return value
-    .replace(/&amp;/g, "&")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'");
+type ListedFile = {
+  id: string;
+  name: string;
+  mimeType?: string;
+};
+
+type ListingCache = { at: number; folderId: string; files: DrivePdf[] };
+
+const store = globalThis as typeof globalThis & { __bankSoalFolderCache?: ListingCache | undefined };
+
+const LIST_TTL_MS = 15_000;
+
+export function invalidateFolderCache() {
+  store.__bankSoalFolderCache = undefined;
 }
 
-export async function listPublicPdfFiles(folderId: string): Promise<RemoteFile[]> {
-  const response = await fetch(`https://drive.google.com/embeddedfolderview?id=${encodeURIComponent(folderId)}`, {
-    cache: "no-store",
-    headers: { "User-Agent": "Mozilla/5.0 (compatible; BankSoal/1.0)" },
-    signal: AbortSignal.timeout(30000),
-  });
-
-  if (!response.ok) {
-    throw new Error("Folder Google Drive tidak dapat dibuka.");
+export async function listFolderPdfs(folderId = googleConfig().driveFolderId, force = false): Promise<DrivePdf[]> {
+  const cached = store.__bankSoalFolderCache;
+  if (!force && cached && cached.folderId === folderId && Date.now() - cached.at < LIST_TTL_MS) {
+    return cached.files;
   }
 
-  const html = await response.text();
-  if (!html.includes("flip-entry") && !html.includes(folderId)) {
-    throw new Error("Folder Google Drive tidak terbaca. Pastikan folder dibagikan untuk siapa saja yang punya tautan.");
-  }
-
-  const files: RemoteFile[] = [];
-  const pattern = /id="entry-([a-zA-Z0-9_-]+)"[\s\S]*?<div class="flip-entry-title">([^<]*)<\/div>/g;
-  let match: RegExpExecArray | null;
-  while ((match = pattern.exec(html))) {
-    const name = decodeHtml(match[2]).trim();
-    if (name.toLowerCase().endsWith(".pdf")) {
-      files.push({ id: match[1], name });
+  const files: DrivePdf[] = [];
+  let pageToken = "";
+  do {
+    const params = new URLSearchParams({
+      q: `'${folderId}' in parents and trashed = false`,
+      fields: "nextPageToken,files(id,name,mimeType)",
+      pageSize: "1000",
+      supportsAllDrives: "true",
+      includeItemsFromAllDrives: "true",
+    });
+    if (pageToken) params.set("pageToken", pageToken);
+    const data = await googleJson<{ files?: ListedFile[]; nextPageToken?: string }>(`${DRIVE}?${params.toString()}`);
+    for (const item of data.files ?? []) {
+      const isPdf = item.mimeType === "application/pdf" || item.name.toLowerCase().endsWith(".pdf");
+      if (isPdf && item.id && item.name) files.push({ id: item.id, name: item.name });
     }
-  }
+    pageToken = data.nextPageToken ?? "";
+  } while (pageToken);
 
-  if (!files.length && folderId === DEFAULT_FOLDER_ID) {
-    throw new Error("Tidak ada PDF di folder Google Drive.");
-  }
-
+  files.sort((a, b) => a.name.localeCompare(b.name, "id", { numeric: true }));
+  store.__bankSoalFolderCache = { at: Date.now(), folderId, files };
   return files;
 }
 
-export async function downloadDrivePdf(fileId: string) {
-  const first = await fetch(`https://drive.google.com/uc?export=download&id=${encodeURIComponent(fileId)}`, {
-    redirect: "follow",
-    cache: "no-store",
-    signal: AbortSignal.timeout(120000),
-    headers: { "User-Agent": "Mozilla/5.0 (compatible; BankSoal/1.0)" },
-  });
-
-  let buffer = Buffer.from(await first.arrayBuffer());
-  if (isPdf(buffer)) return buffer;
-
-  const html = buffer.toString("utf8");
-  const confirm =
-    html.match(/confirm=([0-9A-Za-z_-]+)/)?.[1] ??
-    html.match(/name="confirm"\s+value="([^"]+)"/)?.[1];
-
-  if (!confirm) {
-    throw new Error("Berkas dari Google Drive bukan PDF atau tidak bisa diunduh.");
+export async function fileInFolder(fileId: string) {
+  const { driveFolderId } = googleConfig();
+  try {
+    const files = await listFolderPdfs(driveFolderId);
+    return files.find((file) => file.id === fileId) ?? null;
+  } catch {
+    return null;
   }
+}
 
-  const second = await fetch(
-    `https://drive.google.com/uc?export=download&confirm=${confirm}&id=${encodeURIComponent(fileId)}`,
-    {
-      redirect: "follow",
-      cache: "no-store",
-      signal: AbortSignal.timeout(120000),
-      headers: { "User-Agent": "Mozilla/5.0 (compatible; BankSoal/1.0)" },
-    },
+export async function getDrivePdfMeta(fileId: string) {
+  const params = new URLSearchParams({ fields: "id,name,mimeType,size", supportsAllDrives: "true" });
+  return googleJson<{ id: string; name: string; mimeType: string; size?: string }>(
+    `${DRIVE}/${encodeURIComponent(fileId)}?${params.toString()}`,
   );
-  buffer = Buffer.from(await second.arrayBuffer());
-  if (!isPdf(buffer)) {
-    throw new Error("Berkas dari Google Drive bukan PDF.");
+}
+
+export function parseRange(header: string | null, size: number) {
+  if (!header) return null;
+  const match = /^bytes=(\d+)-(\d*)$/.exec(header.trim());
+  if (!match) return { invalid: true as const };
+  const start = Number(match[1]);
+  const end = match[2] ? Math.min(Number(match[2]), size - 1) : size - 1;
+  if (!Number.isFinite(start) || !Number.isFinite(end) || start >= size || end < start) {
+    return { invalid: true as const };
   }
-  return buffer;
+  return { start, end };
 }
 
-export function driveDownloadUrl(fileId: string) {
-  return `https://drive.usercontent.google.com/download?id=${encodeURIComponent(fileId)}&export=download`;
-}
-
-export async function fetchDriveRange(fileId: string, range?: string) {
-  const headers: Record<string, string> = { "User-Agent": "Mozilla/5.0" };
-  if (range) headers.Range = range;
-  return fetch(driveDownloadUrl(fileId), {
-    headers,
-    redirect: "follow",
-    cache: "no-store",
-    signal: AbortSignal.timeout(60_000),
+export async function downloadDriveRange(fileId: string, range: { start: number; end: number }) {
+  const params = new URLSearchParams({ alt: "media", supportsAllDrives: "true" });
+  const response = await googleFetch(`${DRIVE}/${encodeURIComponent(fileId)}?${params.toString()}`, {
+    headers: { Range: `bytes=${range.start}-${range.end}` },
   });
+  if (response.status !== 200 && response.status !== 206) {
+    throw new Error(`Berkas PDF tidak bisa diambil dari Google Drive (HTTP ${response.status}).`);
+  }
+  const wanted = range.end - range.start + 1;
+
+  if (response.status === 206) {
+    const body = boundedStream(response.body, wanted);
+    if (!body) throw new Error("Berkas PDF kosong.");
+    return { body, length: wanted };
+  }
+
+  // Drive terkadang mengabaikan header Range dan mengirim 200 berisi berkas penuh.
+  if (range.start === 0) {
+    const body = boundedStream(response.body, wanted);
+    if (!body) throw new Error("Berkas PDF kosong.");
+    return { body, length: wanted };
+  }
+
+  if (!response.body) {
+    const buffer = Buffer.from(await response.arrayBuffer());
+    const sliced = buffer.subarray(range.start, range.end + 1);
+    const body = new Response(sliced).body;
+    if (!body) throw new Error("Berkas PDF kosong.");
+    return { body, length: sliced.length };
+  }
+
+  const reader = response.body.getReader();
+  let skipped = 0;
+  const skip = range.start;
+  let cancelled = false;
+
+  const stream = new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      try {
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) {
+            controller.close();
+            return;
+          }
+          if (skipped + value.length <= skip) {
+            skipped += value.length;
+            continue;
+          }
+          let chunk = value;
+          if (skipped < skip) {
+            chunk = value.subarray(skip - skipped);
+            skipped = skip;
+          } else {
+            skipped += value.length;
+          }
+          controller.enqueue(chunk);
+          return;
+        }
+      } catch (error) {
+        if (!cancelled) controller.error(error);
+      }
+    },
+    cancel() {
+      cancelled = true;
+      void reader.cancel().catch(() => undefined);
+    },
+  });
+
+  return { body: stream, length: wanted };
 }
 
-function isPdf(buffer: Buffer) {
-  return buffer.subarray(0, 5).toString("utf8") === "%PDF-";
-}
-
-export function countPdfPages(buffer: Buffer) {
-  const text = buffer.toString("latin1");
-  return text.match(/\/Type\s*\/Page(?!s)/g)?.length ?? 0;
+function boundedStream(source: ReadableStream<Uint8Array> | null, maxBytes: number) {
+  if (!source) return null;
+  const reader = source.getReader();
+  let sent = 0;
+  return new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      if (sent >= maxBytes) {
+        controller.close();
+        void reader.cancel().catch(() => undefined);
+        return;
+      }
+      try {
+        const { done, value } = await reader.read();
+        if (done) {
+          controller.close();
+          return;
+        }
+        const remaining = maxBytes - sent;
+        if (value.length > remaining) {
+          controller.enqueue(value.subarray(0, remaining));
+          sent = maxBytes;
+          controller.close();
+          void reader.cancel().catch(() => undefined);
+          return;
+        }
+        sent += value.length;
+        controller.enqueue(value);
+      } catch (error) {
+        controller.error(error);
+      }
+    },
+    cancel() {
+      void reader.cancel().catch(() => undefined);
+    },
+  });
 }

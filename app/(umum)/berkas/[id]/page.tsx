@@ -49,7 +49,7 @@ export default async function BerkasPage({ params }: { params: Promise<{ id: str
         {file.pageCount ? `${file.pageCount} halaman` : "Seluruh berkas"} · {file.name}
       </p>
       <div className="mt-6">
-        <PdfViewer fileId={file.id} start={1} end={file.pageCount} />
+        <PdfViewer fileId={file.id} />
       </div>
       {others.length > 0 ? (
         <div className="mt-8">

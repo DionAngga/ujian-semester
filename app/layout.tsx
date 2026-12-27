@@ -16,10 +16,10 @@ export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
   title: {
-    default: "Bank Soal Matematika SMP",
-    template: "%s · Bank Soal",
+    default: "Ujian Matematika SMP",
+    template: "%s · Ujian Matematika",
   },
-  description: "Bank soal PDF dari Google Drive. Siswa mengerjakan latihan, guru mengatur tampilan.",
+  description: "Ujian Matematika SMP: siswa mengerjakan soal, guru memulai, mengakhiri, dan memantau ujian.",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

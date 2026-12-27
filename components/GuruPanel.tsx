@@ -5,15 +5,7 @@ import { useRouter } from "next/navigation";
 import { displayName } from "@/lib/materi";
 import type { Settings } from "@/lib/settings";
 
-export function GuruPanel({
-  settings,
-  username,
-  passwordChanged,
-}: {
-  settings: Settings;
-  username: string;
-  passwordChanged: boolean;
-}) {
+export function GuruPanel({ settings, username }: { settings: Settings; username: string }) {
   const router = useRouter();
   const [title, setTitle] = useState(settings.title);
   const [schoolName, setSchoolName] = useState(settings.schoolName);
@@ -26,9 +18,6 @@ export function GuruPanel({
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const [syncing, setSyncing] = useState(false);
-  const [currentPassword, setCurrentPassword] = useState("");
-  const [newPassword, setNewPassword] = useState("");
-  const [hintVisible, setHintVisible] = useState(!passwordChanged);
 
   const visibleCount = files.filter((file) => !hidden.includes(file.id)).length;
   const syncedLabel = useMemo(() => {
@@ -89,27 +78,6 @@ export function GuruPanel({
     router.refresh();
   }
 
-  async function changePassword(event: React.FormEvent) {
-    event.preventDefault();
-    setError("");
-    setStatus("");
-    const response = await fetch("/api/auth/password", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ currentPassword, newPassword }),
-    });
-    const data = (await response.json()) as { error?: string };
-    if (!response.ok) {
-      setError(data.error ?? "Gagal mengganti kata sandi.");
-      return;
-    }
-    setCurrentPassword("");
-    setNewPassword("");
-    setHintVisible(false);
-    setStatus("Kata sandi diganti. Sesi guru tetap masuk.");
-    router.refresh();
-  }
-
   async function logout() {
     await fetch("/api/auth/logout", { method: "POST" });
     router.push("/");
@@ -131,11 +99,6 @@ export function GuruPanel({
         Siswa hanya melihat PDF utuh. PDF baru di folder Drive ikut masuk ke daftar, tanpa dipecah per materi.
       </p>
 
-      {hintVisible ? (
-        <p className="mt-4 rounded-2xl border border-clay/30 bg-white px-4 py-3 text-sm text-clay">
-          Kata sandi masih bawaan. Ganti di bagian bawah halaman ini.
-        </p>
-      ) : null}
       {status ? <p className="mt-4 text-sm text-moss">{status}</p> : null}
       {error ? <p className="mt-4 text-sm text-clay">{error}</p> : null}
 
@@ -250,33 +213,6 @@ export function GuruPanel({
           {syncing ? "Mengunduh dari Drive…" : "Ambil ulang dari Drive"}
         </button>
       </section>
-
-      <form onSubmit={changePassword} className="mt-8 rounded-3xl border border-line bg-card p-5 sm:p-6">
-        <h2 className="font-serif text-2xl">Kata sandi guru</h2>
-        <label className="mt-4 block text-sm">
-          Kata sandi sekarang
-          <input
-            type="password"
-            value={currentPassword}
-            onChange={(event) => setCurrentPassword(event.target.value)}
-            autoComplete="current-password"
-            className="mt-1 w-full rounded-2xl border border-line bg-white px-4 py-3 outline-none ring-moss focus:ring-2"
-          />
-        </label>
-        <label className="mt-4 block text-sm">
-          Kata sandi baru
-          <input
-            type="password"
-            value={newPassword}
-            onChange={(event) => setNewPassword(event.target.value)}
-            autoComplete="new-password"
-            className="mt-1 w-full rounded-2xl border border-line bg-white px-4 py-3 outline-none ring-moss focus:ring-2"
-          />
-        </label>
-        <button type="submit" className="mt-4 rounded-full bg-ink px-5 py-3 text-paper">
-          Ganti kata sandi
-        </button>
-      </form>
     </div>
   );
 }

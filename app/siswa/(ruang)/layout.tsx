@@ -11,7 +11,7 @@ export default async function RuangSiswaLayout({ children }: { children: React.R
   }
 
   return (
-    <StudentShell name={session.name} className={session.className}>
+    <StudentShell name={session.name} className={session.kelas}>
       {children}
     </StudentShell>
   );
